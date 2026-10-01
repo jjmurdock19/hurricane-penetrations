@@ -6,6 +6,7 @@
 //   GET  /people/:id/breakdown
 //   GET  /people/:id/penetrations?year=2025|2026|current|all
 //   GET  /leaderboard?year=current|all|fiscal|<YYYY>&limit=10
+//        (with year=fiscal, add fy=<YYYY> for a specific fiscal year; default is the current one)
 //   GET  /storms
 //   GET  /missions?storm_id=1
 //
@@ -37,11 +38,13 @@ function resolveYear(yearParam: string | null): number | null {
 }
 
 // Federal fiscal year: Oct 1 - Sep 30, named for the calendar year Sep 30 falls in.
-function currentFiscalYearRange(): { fy: number; start: string; end: string } {
+// Defaults to the current fiscal year when fyParam is missing or not a number.
+function fiscalYearRange(fyParam: string | null): { fy: number; start: string; end: string } {
   const now = new Date();
   const month = now.getUTCMonth() + 1; // 1-12
   const year = now.getUTCFullYear();
-  const fy = month >= 10 ? year + 1 : year;
+  const requested = parseInt(fyParam ?? "", 10);
+  const fy = Number.isNaN(requested) ? (month >= 10 ? year + 1 : year) : requested;
   return { fy, start: `${fy - 1}-10-01`, end: `${fy}-09-30` };
 }
 
@@ -131,7 +134,7 @@ export default {
         let label: string | number;
 
         if (yearParam === "fiscal") {
-          const { fy, start, end } = currentFiscalYearRange();
+          const { fy, start, end } = fiscalYearRange(searchParams.get("fy"));
           query += " WHERE m.mission_date >= ? AND m.mission_date <= ?";
           binds.push(start, end);
           label = "FY" + fy;
