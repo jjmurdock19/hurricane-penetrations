@@ -5,6 +5,8 @@
 //   GET  /people/:id
 //   GET  /people/:id/breakdown
 //   GET  /people/:id/penetrations?year=2025|2026|current|all
+//   GET  /people/:id/milestones
+//   GET  /milestones?days=30   (milestones reached on missions flown in the last N days)
 //   GET  /leaderboard?year=current|all|fiscal|<YYYY>&limit=10
 //        (with year=fiscal, add fy=<YYYY> for a specific fiscal year; default is the current one)
 //   GET  /storms
@@ -47,6 +49,33 @@ function fiscalYearRange(fyParam: string | null): { fy: number; start: string; e
   const fy = Number.isNaN(requested) ? (month >= 10 ? year + 1 : year) : requested;
   return { fy, start: `${fy - 1}-10-01`, end: `${fy}-09-30` };
 }
+
+// Career penetration counts worth celebrating.
+const MILESTONES = [1, 25, 100, 200, 400];
+
+// One row per (person, milestone): the mission on which the person's running career
+// total crossed that milestone. Missions are ordered by season, then date (missions
+// before 2020 have no date, so those fall back to entry order within the season).
+const MILESTONE_CTE = `
+  WITH milestones(n) AS (VALUES ${MILESTONES.map((n) => `(${n})`).join(",")}),
+  ordered AS (
+    SELECT p.person_id, p.penetration_count, m.mission_date, m.flight_designation,
+           s.name AS storm_name, s.season_year,
+           SUM(p.penetration_count) OVER (
+             PARTITION BY p.person_id
+             ORDER BY s.season_year, COALESCE(m.mission_date, ''), m.flight_designation, m.id, p.id
+             ROWS UNBOUNDED PRECEDING
+           ) AS running
+    FROM penetrations p
+    JOIN missions m ON m.id = p.mission_id
+    JOIN storms s ON s.id = m.storm_id
+  ),
+  reached AS (
+    SELECT o.person_id, ms.n AS milestone, o.mission_date, o.flight_designation,
+           o.storm_name, o.season_year
+    FROM ordered o
+    JOIN milestones ms ON o.running >= ms.n AND o.running - o.penetration_count < ms.n
+  )`;
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -116,6 +145,29 @@ export default {
         }
         const result = await env.DB.prepare(query).bind(...binds).first();
         return json({ person_id: Number(parts[1]), year: year ?? "all", ...result });
+      }
+
+      // GET /people/:id/milestones  (when this person reached each milestone)
+      if (request.method === "GET" && parts[0] === "people" && parts[2] === "milestones") {
+        const query = `${MILESTONE_CTE}
+          SELECT milestone, mission_date, flight_designation, storm_name, season_year
+          FROM reached WHERE person_id = ? ORDER BY milestone`;
+        const { results } = await env.DB.prepare(query).bind(parts[1]).all();
+        return json({ person_id: Number(parts[1]), milestones: MILESTONES, reached: results });
+      }
+
+      // GET /milestones?days=  (milestones reached on missions flown in the last N days)
+      if (request.method === "GET" && parts[0] === "milestones" && parts.length === 1) {
+        const days = Math.min(Math.max(parseInt(searchParams.get("days") ?? "30", 10) || 30, 1), 366);
+        const query = `${MILESTONE_CTE}
+          SELECT r.person_id, pe.first_name, pe.last_name, pe.affiliation, r.milestone,
+                 r.mission_date, r.flight_designation, r.storm_name, r.season_year
+          FROM reached r
+          JOIN people pe ON pe.id = r.person_id
+          WHERE r.mission_date >= date('now', ?)
+          ORDER BY r.mission_date DESC, r.milestone DESC, pe.last_name, pe.first_name`;
+        const { results } = await env.DB.prepare(query).bind(`-${days} days`).all();
+        return json({ days, milestones: MILESTONES, recent: results });
       }
 
       // GET /leaderboard?year=&limit=
