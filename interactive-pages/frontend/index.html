@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hurricane Penetration Tracker</title>
+<style>
+  :root {
+    --bg: #f3f5f8;
+    --card: #ffffff;
+    --text: #1b2733;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --accent: #0b4f8a;
+    --accent-soft: #e6f0f9;
+    --error: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px 16px 48px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+    line-height: 1.4;
+  }
+  .pt-wrap { max-width: 1240px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .pt-sub { color: var(--muted); margin: 0 0 24px; }
+
+  /* Main content on the left, Recent milestones column on the right. */
+  .pt-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 20px;
+    align-items: start;
+  }
+  .pt-side { position: sticky; top: 16px; }
+
+  .pt-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .pt-card h2 { font-size: 18px; margin: 0 0 4px; }
+  .pt-card-note { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+  .pt-section-title { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 18px 0 10px; }
+  .pt-muted, .pt-affil { color: var(--muted); }
+  .pt-affil { font-size: 13px; }
+  .pt-empty, .pt-loading { color: var(--muted); padding: 8px 0; }
+  .pt-error { color: var(--error); margin-top: 10px; display: none; }
+
+  /* Search */
+  .pt-search { position: relative; display: flex; gap: 8px; }
+  .pt-search input {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 12px;
+    font-size: 15px;
+    border: 1px solid #cbd5e1;
+  }
+  .pt-search button, .pt-link-btn {
+    padding: 10px 18px;
+    font-size: 15px;
+    border: 0;
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+  }
+  .pt-dropdown {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 5;
+    margin-top: 4px;
+    max-height: 280px;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid #cbd5e1;
+  }
+  .pt-dropdown div { padding: 8px 12px; cursor: pointer; }
+  .pt-dropdown div:hover { background: var(--accent-soft); }
+
+  /* Individual result */
+  .pt-result { display: none; margin-top: 18px; }
+  .pt-result-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid var(--line);
+  }
+  .pt-result-name { font-size: 20px; font-weight: 700; }
+  .pt-total { text-align: right; }
+  .pt-total-num { font-size: 28px; font-weight: 700; color: var(--accent); line-height: 1; }
+  .pt-total-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+  .pt-patch { display: block; flex: none; }
+  .pt-ms-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 12px;
+  }
+  .pt-ms-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 12px 8px;
+    border: 1px solid var(--line);
+  }
+  .pt-ms-title { font-weight: 600; font-size: 14px; margin-top: 8px; }
+  .pt-ms-date { color: var(--muted); font-size: 13px; }
+
+  .pt-season { border-top: 1px solid var(--line); }
+  .pt-season summary {
+    display: flex;
+    justify-content: space-between;
+    padding: 10px 0;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pt-season-total, .pt-storm-count, .pt-lb-count { font-weight: 700; color: var(--accent); }
+  .pt-storm-list { list-style: none; margin: 0 0 10px; padding: 0 0 0 14px; }
+  .pt-storm-list li { display: flex; justify-content: space-between; padding: 4px 0; font-size: 14px; }
+
+  /* Leaderboards */
+  .pt-lb-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 20px;
+  }
+  .pt-lb-grid .pt-card { margin-bottom: 0; }
+  .pt-lb-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+  .pt-link-btn { padding: 0; background: none; color: var(--accent); font-size: 13px; }
+  .pt-link-btn:disabled { color: var(--muted); cursor: default; }
+  .pt-lb-grid select { width: 100%; margin-bottom: 10px; padding: 6px 8px; font-size: 14px; }
+  .pt-lb { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow-y: auto; }
+  .pt-lb li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .pt-lb li:first-child { border-top: 0; }
+  .pt-lb-rank { display: inline-block; min-width: 28px; color: var(--muted); }
+
+  /* Recent milestones */
+  .pt-recent { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 140px); overflow-y: auto; }
+  .pt-recent li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .pt-recent li:first-child { border-top: 0; }
+  .pt-recent-main { min-width: 0; }
+  .pt-recent-name { font-weight: 600; }
+  .pt-recent-what { font-size: 14px; }
+  .pt-recent-date { color: var(--muted); font-size: 13px; }
+
+  @media (max-width: 900px) {
+    .pt-layout { grid-template-columns: minmax(0, 1fr); }
+    .pt-side { position: static; }
+    .pt-recent { max-height: none; }
+  }
+</style>
+</head>
+<body>
+<div class="pt-wrap">
+  <h1>Hurricane Penetration Tracker</h1>
+  <p class="pt-sub">Look up a crew member's penetrations and milestones, and see this season's leaders.</p>
+
+  <div class="pt-layout">
+    <main>
+      <div class="pt-card">
+        <h2>Individual Lookup</h2>
+        <p class="pt-card-note">Search for a crew member to see their penetrations and the milestones they've reached.</p>
+        <div class="pt-search">
+          <input type="text" id="pt-search-input" placeholder="Start typing a name..." autocomplete="off">
+          <button type="button" id="pt-search-btn">Search</button>
+          <div class="pt-dropdown" id="pt-dropdown"></div>
+        </div>
+        <div class="pt-error" id="pt-error"></div>
+
+        <div class="pt-result" id="pt-result">
+          <div class="pt-result-head">
+            <div>
+              <div class="pt-result-name" id="pt-result-name"></div>
+              <div class="pt-muted" id="pt-result-affil"></div>
+            </div>
+            <div class="pt-total">
+              <div class="pt-total-num" id="pt-result-alltime"></div>
+              <div class="pt-total-label">Career penetrations</div>
+            </div>
+          </div>
+
+          <div class="pt-section-title">Milestones achieved</div>
+          <div class="pt-ms-grid" id="pt-person-milestones"></div>
+
+          <div class="pt-section-title">By season</div>
+          <div id="pt-season-list"></div>
+        </div>
+      </div>
+
+      <div class="pt-lb-grid">
+        <div class="pt-card">
+          <div class="pt-lb-head"><h2 id="pt-season-lb-title">Season Counts</h2></div>
+          <ul class="pt-lb" id="pt-season-lb"><li class="pt-loading">Loading...</li></ul>
+        </div>
+        <div class="pt-card">
+          <div class="pt-lb-head">
+            <h2 id="pt-fiscal-lb-title">Fiscal Year Counts</h2>
+            <button type="button" class="pt-link-btn" id="pt-fiscal-toggle">View previous year</button>
+          </div>
+          <select id="pt-fiscal-select" style="display: none;"></select>
+          <ul class="pt-lb" id="pt-fiscal-lb"><li class="pt-loading">Loading...</li></ul>
+        </div>
+        <div class="pt-card">
+          <div class="pt-lb-head"><h2>All-Time Counts</h2></div>
+          <ul class="pt-lb" id="pt-alltime-lb"><li class="pt-loading">Loading...</li></ul>
+        </div>
+      </div>
+    </main>
+
+    <aside class="pt-side">
+      <div class="pt-card">
+        <h2>Recent milestones</h2>
+        <p class="pt-card-note" id="pt-recent-ms-note">Reached this season, newest first.</p>
+        <ul class="pt-recent" id="pt-recent-ms"><li class="pt-loading">Loading...</li></ul>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+(function () {
+  var API_BASE = "https://hurricane-penetrations.josh-f49.workers.dev";
+  var CURRENT_YEAR = new Date().getFullYear();
+
+  var people = [];
+  var selectedPersonId = null;
+
+  var searchInput = document.getElementById("pt-search-input");
+  var searchBtn = document.getElementById("pt-search-btn");
+  var dropdown = document.getElementById("pt-dropdown");
+  var errorBox = document.getElementById("pt-error");
+  var resultBox = document.getElementById("pt-result");
+  var resultName = document.getElementById("pt-result-name");
+  var resultAffil = document.getElementById("pt-result-affil");
+  var resultAllTime = document.getElementById("pt-result-alltime");
+  var seasonList = document.getElementById("pt-season-list");
+  var seasonLbList = document.getElementById("pt-season-lb");
+  var fiscalLbList = document.getElementById("pt-fiscal-lb");
+  var allTimeLbList = document.getElementById("pt-alltime-lb");
+  var personMilestones = document.getElementById("pt-person-milestones");
+  var recentMsList = document.getElementById("pt-recent-ms");
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  // Patch colors, matched to the embroidered milestone patches.
+  //   bg: patch background, border: patch edge, ring: inner edge accent,
+  //   fill: hurricane symbol, outline: symbol outline, text: number color
+  var PATCHES = {
+    1:   { bg: "#ffffff", border: "#c8102e", fill: "#c8102e", outline: "#1f1f1f", text: "#c8102e" },
+    25:  { bg: "#ffffff", border: "#1e7a3a", fill: "#1e7a3a", outline: "#1f1f1f", text: "#1e7a3a" },
+    50:  { bg: "#ffffff", border: "#2f6fd6", fill: "#3b7be0", outline: "#1f1f1f", text: "#2f6fd6" },
+    100: { bg: "#ffffff", border: "#9aa3ad", fill: "#f4f1e8", outline: "#1f1f1f", text: "#1f1f1f" },
+    200: { bg: "#ffffff", border: "#c9a227", fill: "#d4af37", outline: "#1f1f1f", text: "#8a6d12" },
+    300: { bg: "#ffffff", border: "#c9a227", fill: "#d4af37", outline: "#1f1f1f", text: "#8a6d12" },
+    400: { bg: "#ffffff", border: "#a7adb4", fill: "#c0c5cb", outline: "#6b7280", text: "#5b6470" },
+    500: { bg: "#ffffff", border: "#a7adb4", ring: "#c9a227", fill: "#1f1f1f", outline: "#a7adb4", text: "#1f1f1f" },
+    600: { bg: "#c9ced8", border: "#c9a227", ring: "#a7adb4", fill: "#2a4fa8", outline: "#c9a227", text: "#2a4fa8" },
+    700: { bg: "#151515", border: "#c9a227", ring: "#c8102e", fill: "#c8102e", outline: "#c9a227", text: "#e33b4d" }
+  };
+  // Hurricane symbol (216 x 261 artwork); the eye is a cut-out, so it's drawn with evenodd fill.
+  var HURRICANE_PATH = "M79.65 240.09 c-0.61 -0.49 -0.74 -0.79 -0.74 -1.51 0 -0.84 2.70 -7.08 14.06 -32.45 1.49 -3.31 2.65 -6.10 2.58 -6.19 -0.07 -0.09 -0.49 -0.26 -0.98 -0.35 -3.72 -0.70 -11.50 -3.49 -16.06 -5.80 -16.25 -8.15 -28.40 -22.60 -33.73 -40.13 -5.96 -19.67 -3.93 -40.64 5.98 -61.24 3.75 -7.82 9.22 -16.08 15.27 -23.07 2.51 -2.91 8.08 -8.45 11.24 -11.22 12.85 -11.22 29.26 -20.88 48.06 -28.23 4.98 -1.96 9.80 -3.61 10.47 -3.61 0.30 0 0.88 0.28 1.28 0.63 1.40 1.16 1.89 -0.14 -9.68 25.60 -4.21 9.36 -6.38 14.27 -6.38 14.48 0 0.09 1.02 0.40 2.28 0.70 15.34 3.65 28.82 12.57 38.27 25.32 6.94 9.33 11.29 20.51 12.92 33.08 0.56 4.52 0.56 15.13 0 19.83 -1.70 13.69 -6.68 27.19 -14.55 39.34 -4.12 6.35 -8.61 11.87 -14.45 17.71 -4.33 4.31 -7.22 6.87 -12.06 10.64 -12.89 10.03 -29.75 19.09 -47.67 25.58 -4.49 1.63 -5.14 1.72 -6.12 0.88z m33.42 -79.63 c13.01 -2.65 21.93 -13.57 21.93 -26.84 0 -12.78 -8.05 -23.18 -20.60 -26.63 -1.56 -0.42 -2.49 -0.49 -5.59 -0.49 -4.12 -0.02 -5.94 0.26 -8.96 1.33 -4.42 1.54 -7.43 3.44 -10.73 6.84 -2.35 2.40 -3.63 4.14 -4.84 6.52 -3.05 6.05 -3.75 12.92 -1.98 19.60 2.77 10.54 12.34 18.69 23.37 19.88 2.16 0.23 5.75 0.14 7.40 -0.21z";
+  var FALLBACK_PATCH = { bg: "#ffffff", border: "#64748b", fill: "#64748b", outline: "#1f1f1f", text: "#334155" };
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  function currentFiscalYear() {
+    var now = new Date();
+    var month = now.getMonth() + 1; // 1-12
+    return month >= 10 ? now.getFullYear() + 1 : now.getFullYear();
+  }
+
+  document.getElementById("pt-season-lb-title").textContent = CURRENT_YEAR + " Season Counts";
+  var fiscalLbTitle = document.getElementById("pt-fiscal-lb-title");
+  var fiscalToggle = document.getElementById("pt-fiscal-toggle");
+  var fiscalSelect = document.getElementById("pt-fiscal-select");
+  fiscalLbTitle.textContent = "FY" + currentFiscalYear() + " Counts";
+
+  function showError(msg) {
+    errorBox.textContent = msg;
+    errorBox.style.display = msg ? "block" : "none";
+  }
+
+  function fullName(p) {
+    return p.first_name + " " + p.last_name;
+  }
+
+  function escapeHtml(str) {
+    var div = document.createElement("div");
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  function milestoneTitle(n) {
+    return n === 1 ? "First Penetration" : n + " Penetrations";
+  }
+
+  // "2026-09-30" -> "Sep 30, 2026" (parsed by hand so the timezone can't shift the day)
+  function formatDate(dateStr) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr || "");
+    if (!m) return null;
+    return MONTHS[Number(m[2]) - 1] + " " + Number(m[3]) + ", " + m[1];
+  }
+
+  // Missions before 2020 have no date on record -- fall back to the storm and season.
+  function achievedLabel(row) {
+    var date = formatDate(row.mission_date);
+    if (date) return date;
+    // Historical imports with no known season come back as season 0 / "Legacy/Unknown".
+    if (!row.season_year) return "Before current records";
+    return row.storm_name ? row.storm_name + " (" + row.season_year + " season)" : row.season_year + " season";
+  }
+
+  function svgEl(tag, attrs) {
+    var el = document.createElementNS(SVG_NS, tag);
+    Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    return el;
+  }
+
+  // A small embroidered-patch badge: colored edge, hurricane symbol with an eye, and the number.
+  function makePatch(n, size) {
+    var c = PATCHES[n] || FALLBACK_PATCH;
+    var svg = svgEl("svg", { viewBox: "0 0 60 60", width: size, height: size, "class": "pt-patch", role: "img" });
+    svg.appendChild(svgEl("title", {})).textContent = milestoneTitle(n) + " patch";
+
+    // Patches keep rounded corners like the real embroidered ones; the rest of the UI is square.
+    svg.appendChild(svgEl("rect", { x: 2, y: 2, width: 56, height: 56, rx: 9, fill: c.bg, stroke: c.border, "stroke-width": 3.5 }));
+    if (c.ring) {
+      svg.appendChild(svgEl("rect", { x: 5.5, y: 5.5, width: 49, height: 49, rx: 6.5, fill: "none", stroke: c.ring, "stroke-width": 1.2 }));
+    }
+
+    // Scale the 216 x 261 artwork (symbol centered near 112,130) into the upper part of the patch.
+    var symbol = svgEl("g", { transform: "translate(30 27) scale(0.15) translate(-112 -130)" });
+    symbol.appendChild(svgEl("circle", { cx: 110.5, cy: 134, r: 27, fill: "#ffffff" })); // white eye behind the cut-out
+    symbol.appendChild(svgEl("path", {
+      d: HURRICANE_PATH, fill: c.fill, "fill-rule": "evenodd",
+      stroke: c.outline, "stroke-width": 1, "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke"
+    }));
+    svg.appendChild(symbol);
+
+    var label = svgEl("text", {
+      x: 30, y: 54, "text-anchor": "middle", fill: c.text,
+      "font-size": 9, "font-weight": 800, "font-family": "Arial, sans-serif"
+    });
+    label.textContent = n + "+";
+    svg.appendChild(label);
+    return svg;
+  }
+
+  function renderPersonMilestones(rows) {
+    personMilestones.innerHTML = "";
+    // Only milestones the person has actually reached -- nothing for the ones still ahead.
+    if (!rows || rows.length === 0) {
+      personMilestones.innerHTML = '<div class="pt-empty">No milestones reached yet.</div>';
+      return;
+    }
+    rows.slice().sort(function (a, b) { return a.milestone - b.milestone; }).forEach(function (row) {
+      var item = document.createElement("div");
+      item.className = "pt-ms-item";
+      item.appendChild(makePatch(row.milestone, 64));
+      var title = document.createElement("div");
+      title.className = "pt-ms-title";
+      title.textContent = milestoneTitle(row.milestone);
+      var date = document.createElement("div");
+      date.className = "pt-ms-date";
+      date.textContent = achievedLabel(row);
+      item.appendChild(title);
+      item.appendChild(date);
+      personMilestones.appendChild(item);
+    });
+  }
+
+  function loadRecentMilestones() {
+    document.getElementById("pt-recent-ms-note").textContent = "Reached during the " + CURRENT_YEAR + " season, newest first.";
+
+    fetch(API_BASE + "/milestones?year=current")
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        var rows = (data.recent || []).filter(function (row) { return row.season_year === CURRENT_YEAR; });
+        // Newest first; same-day milestones show the bigger one first.
+        rows.sort(function (a, b) {
+          var da = a.mission_date || "", db = b.mission_date || "";
+          if (da !== db) return da < db ? 1 : -1;
+          return b.milestone - a.milestone;
+        });
+
+        recentMsList.innerHTML = "";
+        if (rows.length === 0) {
+          recentMsList.innerHTML = '<li class="pt-empty">No milestones reached yet this season.</li>';
+          return;
+        }
+        rows.forEach(function (row) {
+          var li = document.createElement("li");
+          li.appendChild(makePatch(row.milestone, 44));
+          var main = document.createElement("div");
+          main.className = "pt-recent-main";
+          main.innerHTML = '<div class="pt-recent-name">' + escapeHtml(row.first_name + " " + row.last_name) +
+            (row.affiliation ? ' <span class="pt-affil">(' + escapeHtml(row.affiliation) + ')</span>' : "") + '</div>' +
+            '<div class="pt-recent-what">' + escapeHtml(milestoneTitle(row.milestone)) + '</div>' +
+            '<div class="pt-recent-date">' + escapeHtml(achievedLabel(row)) + '</div>';
+          li.appendChild(main);
+          recentMsList.appendChild(li);
+        });
+      })
+      .catch(function () {
+        recentMsList.innerHTML = '<li class="pt-empty">Could not load recent milestones.</li>';
+      });
+  }
+
+  function renderLeaderboard(listEl, rows) {
+    listEl.innerHTML = "";
+    if (!rows || rows.length === 0) {
+      listEl.innerHTML = '<li class="pt-empty">No penetrations recorded yet.</li>';
+      return;
+    }
+    rows.forEach(function (row, i) {
+      var li = document.createElement("li");
+      var left = document.createElement("span");
+      left.innerHTML = '<span class="pt-lb-rank">' + (i + 1) + '.</span>' +
+        escapeHtml(row.first_name + " " + row.last_name) +
+        (row.affiliation ? ' <span class="pt-affil">(' + escapeHtml(row.affiliation) + ')</span>' : "");
+      var right = document.createElement("span");
+      right.className = "pt-lb-count";
+      right.textContent = row.total_penetrations;
+      li.appendChild(left);
+      li.appendChild(right);
+      listEl.appendChild(li);
+    });
+  }
+
+  var shownFiscalYear = null;
+
+  function loadFiscalLeaderboard(fy) {
+    shownFiscalYear = fy;
+    fiscalLbTitle.textContent = "FY" + fy + " Counts";
+    fiscalLbList.innerHTML = '<li class="pt-loading">Loading...</li>';
+
+    fetch(API_BASE + "/leaderboard?year=fiscal&fy=" + fy + "&limit=100")
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (shownFiscalYear !== fy) return; // a newer selection superseded this one
+        // The API echoes the fiscal year it used -- don't show another year's numbers under this title.
+        if (data.year !== "FY" + fy) {
+          fiscalLbList.innerHTML = '<li class="pt-empty">FY' + fy + ' counts are not available.</li>';
+          return;
+        }
+        renderLeaderboard(fiscalLbList, data.leaderboard);
+      })
+      .catch(function () {
+        if (shownFiscalYear !== fy) return;
+        fiscalLbList.innerHTML = '<li class="pt-empty">Could not load leaderboard.</li>';
+      });
+  }
+
+  // Fiscal year runs Oct 1 - Sep 30 and is named for the year it ends in.
+  function fiscalYearOf(dateStr) {
+    var m = /^(\d{4})-(\d{2})/.exec(dateStr || "");
+    if (!m) return null;
+    return Number(m[2]) >= 10 ? Number(m[1]) + 1 : Number(m[1]);
+  }
+
+  function loadPreviousFiscalYears() {
+    return fetch(API_BASE + "/missions")
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        var current = currentFiscalYear();
+        var seen = {};
+        (data.missions || []).forEach(function (m) {
+          var fy = fiscalYearOf(m.mission_date);
+          if (fy !== null && fy < current) seen[fy] = true;
+        });
+        return Object.keys(seen).map(Number).sort(function (a, b) { return b - a; });
+      });
+  }
+
+  var fiscalYearsLoaded = false;
+
+  function showFiscalSelect() {
+    fiscalSelect.style.display = "block";
+    fiscalToggle.textContent = "Back to current year";
+    if (fiscalSelect.value) loadFiscalLeaderboard(Number(fiscalSelect.value));
+  }
+
+  fiscalToggle.addEventListener("click", function () {
+    if (fiscalSelect.style.display !== "none") {
+      fiscalSelect.style.display = "none";
+      fiscalToggle.textContent = "View previous year";
+      loadFiscalLeaderboard(currentFiscalYear());
+      return;
+    }
+
+    if (fiscalYearsLoaded) {
+      showFiscalSelect();
+      return;
+    }
+
+    fiscalToggle.disabled = true;
+    loadPreviousFiscalYears()
+      .then(function (years) {
+        fiscalToggle.disabled = false;
+        if (years.length === 0) {
+          fiscalToggle.textContent = "No previous years";
+          fiscalToggle.disabled = true;
+          return;
+        }
+        years.forEach(function (fy) {
+          var opt = document.createElement("option");
+          opt.value = fy;
+          opt.textContent = "FY" + fy;
+          fiscalSelect.appendChild(opt);
+        });
+        fiscalYearsLoaded = true;
+        showFiscalSelect();
+      })
+      .catch(function () {
+        fiscalToggle.disabled = false;
+        fiscalToggle.textContent = "Could not load years - retry";
+      });
+  });
+
+  fiscalSelect.addEventListener("change", function () {
+    loadFiscalLeaderboard(Number(fiscalSelect.value));
+  });
+
+  function loadLeaderboards() {
+    fetch(API_BASE + "/leaderboard?year=current&limit=100")
+      .then(function (r) { return r.json(); })
+      .then(function (data) { renderLeaderboard(seasonLbList, data.leaderboard); })
+      .catch(function () { seasonLbList.innerHTML = '<li class="pt-empty">Could not load leaderboard.</li>'; });
+
+    loadFiscalLeaderboard(currentFiscalYear());
+
+    fetch(API_BASE + "/leaderboard?year=all&limit=100")
+      .then(function (r) { return r.json(); })
+      .then(function (data) { renderLeaderboard(allTimeLbList, data.leaderboard); })
+      .catch(function () { allTimeLbList.innerHTML = '<li class="pt-empty">Could not load leaderboard.</li>'; });
+  }
+
+  function loadPeople() {
+    fetch(API_BASE + "/people")
+      .then(function (r) { return r.json(); })
+      .then(function (data) { people = data.people || []; })
+      .catch(function () { showError("Could not load crew roster. Please try again later."); });
+  }
+
+  function hideDropdown() {
+    dropdown.style.display = "none";
+    dropdown.innerHTML = "";
+  }
+
+  function findMatches(q) {
+    return people.filter(function (p) {
+      return fullName(p).toLowerCase().indexOf(q) !== -1;
+    });
+  }
+
+  function renderDropdown(matches, onPick) {
+    dropdown.innerHTML = "";
+    matches.forEach(function (p) {
+      var item = document.createElement("div");
+      item.textContent = fullName(p) + (p.affiliation ? " (" + p.affiliation + ")" : "");
+      item.addEventListener("click", function () {
+        onPick(p);
+        hideDropdown();
+      });
+      dropdown.appendChild(item);
+    });
+    dropdown.style.display = "block";
+  }
+
+  searchInput.addEventListener("input", function () {
+    var q = searchInput.value.trim().toLowerCase();
+    selectedPersonId = null;
+    showError("");
+
+    if (q.length === 0) {
+      hideDropdown();
+      return;
+    }
+
+    var matches = findMatches(q).slice(0, 8);
+
+    if (matches.length === 0) {
+      hideDropdown();
+      return;
+    }
+
+    renderDropdown(matches, function (p) {
+      searchInput.value = fullName(p);
+      selectedPersonId = p.id;
+    });
+  });
+
+  searchInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      searchBtn.click();
+    }
+  });
+
+  document.addEventListener("click", function (e) {
+    if (!dropdown.contains(e.target) && e.target !== searchInput) {
+      hideDropdown();
+    }
+  });
+
+  function renderSeasonBreakdown(rows) {
+    seasonList.innerHTML = "";
+
+    if (!rows || rows.length === 0) {
+      seasonList.innerHTML = '<div class="pt-empty">No penetrations recorded yet.</div>';
+      return;
+    }
+
+    var seasons = {};
+    var order = [];
+    rows.forEach(function (row) {
+      if (!seasons[row.season_year]) {
+        seasons[row.season_year] = { total: 0, storms: [] };
+        order.push(row.season_year);
+      }
+      seasons[row.season_year].total += row.penetration_count;
+      seasons[row.season_year].storms.push(row);
+    });
+    order.sort(function (a, b) { return b - a; });
+
+    order.forEach(function (year, idx) {
+      var season = seasons[year];
+      var details = document.createElement("details");
+      details.className = "pt-season";
+      if (idx === 0) details.open = true;
+
+      var summary = document.createElement("summary");
+      var yearLabel = document.createElement("span");
+      yearLabel.textContent = year;
+      var totalLabel = document.createElement("span");
+      totalLabel.className = "pt-season-total";
+      totalLabel.textContent = season.total;
+      summary.appendChild(yearLabel);
+      summary.appendChild(totalLabel);
+      details.appendChild(summary);
+
+      var ul = document.createElement("ul");
+      ul.className = "pt-storm-list";
+      season.storms.forEach(function (s) {
+        var li = document.createElement("li");
+        var nameSpan = document.createElement("span");
+        nameSpan.textContent = s.storm_name;
+        var countSpan = document.createElement("span");
+        countSpan.className = "pt-storm-count";
+        countSpan.textContent = s.penetration_count;
+        li.appendChild(nameSpan);
+        li.appendChild(countSpan);
+        ul.appendChild(li);
+      });
+      details.appendChild(ul);
+
+      seasonList.appendChild(details);
+    });
+  }
+
+  var shownPersonId = null;
+
+  function loadPerson(id) {
+    shownPersonId = id;
+    showError("");
+    resultBox.style.display = "none";
+
+    Promise.all([
+      fetch(API_BASE + "/people/" + id).then(function (r) { return r.json(); }),
+      fetch(API_BASE + "/people/" + id + "/breakdown").then(function (r) { return r.json(); }),
+      fetch(API_BASE + "/people/" + id + "/milestones").then(function (r) { return r.json(); })
+    ]).then(function (results) {
+      if (shownPersonId !== id) return; // a newer lookup superseded this one
+      var person = results[0];
+      var breakdownData = results[1];
+      var milestoneData = results[2];
+
+      if (person.error) {
+        showError("Person not found.");
+        return;
+      }
+
+      var rows = breakdownData.breakdown || [];
+      var allTimeTotal = rows.reduce(function (sum, r) { return sum + r.penetration_count; }, 0);
+
+      resultName.textContent = fullName(person);
+      resultAffil.textContent = person.affiliation || "";
+      resultAllTime.textContent = allTimeTotal;
+      renderPersonMilestones(milestoneData.reached);
+      renderSeasonBreakdown(rows);
+      resultBox.style.display = "block";
+    }).catch(function () {
+      if (shownPersonId !== id) return;
+      showError("Something went wrong fetching that person's data. Please try again.");
+    });
+  }
+
+  searchBtn.addEventListener("click", function () {
+    showError("");
+
+    // A dropdown pick already resolved the person -- load directly.
+    if (selectedPersonId) {
+      hideDropdown();
+      loadPerson(selectedPersonId);
+      return;
+    }
+
+    var q = searchInput.value.trim().toLowerCase();
+    if (q.length === 0) {
+      showError("Type a name to search.");
+      return;
+    }
+
+    var matches = findMatches(q);
+
+    if (matches.length === 0) {
+      hideDropdown();
+      showError("No matching names found.");
+      return;
+    }
+
+    if (matches.length === 1) {
+      selectedPersonId = matches[0].id;
+      searchInput.value = fullName(matches[0]);
+      hideDropdown();
+      loadPerson(selectedPersonId);
+      return;
+    }
+
+    // Multiple matches -- show a pick-list instead of guessing.
+    renderDropdown(matches.slice(0, 20), function (p) {
+      searchInput.value = fullName(p);
+      selectedPersonId = p.id;
+      loadPerson(p.id);
+    });
+  });
+
+  loadPeople();
+  loadLeaderboards();
+  loadRecentMilestones();
+})();
+</script>
+</body>
+</html>

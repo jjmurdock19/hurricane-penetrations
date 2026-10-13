@@ -7,6 +7,7 @@
 //   GET  /people/:id/penetrations?year=2025|2026|current|all
 //   GET  /people/:id/milestones
 //   GET  /milestones?days=30   (milestones reached on missions flown in the last N days)
+//   GET  /milestones?year=current|<YYYY>   (milestones reached during that season instead)
 //   GET  /leaderboard?year=current|all|fiscal|<YYYY>&limit=10
 //        (with year=fiscal, add fy=<YYYY> for a specific fiscal year; default is the current one)
 //   GET  /storms
@@ -51,7 +52,7 @@ function fiscalYearRange(fyParam: string | null): { fy: number; start: string; e
 }
 
 // Career penetration counts worth celebrating.
-const MILESTONES = [1, 25, 100, 200, 400];
+const MILESTONES = [1, 25, 50, 100, 200, 300, 400, 500, 600, 700];
 
 // One row per (person, milestone): the mission on which the person's running career
 // total crossed that milestone. Missions are ordered by season, then date (missions
@@ -157,16 +158,19 @@ export default {
       }
 
       // GET /milestones?days=  (milestones reached on missions flown in the last N days)
+      // GET /milestones?year=  (milestones reached during that season instead)
       if (request.method === "GET" && parts[0] === "milestones" && parts.length === 1) {
+        const year = resolveYear(searchParams.get("year"));
         const days = Math.min(Math.max(parseInt(searchParams.get("days") ?? "30", 10) || 30, 1), 366);
         const query = `${MILESTONE_CTE}
           SELECT r.person_id, pe.first_name, pe.last_name, pe.affiliation, r.milestone,
                  r.mission_date, r.flight_designation, r.storm_name, r.season_year
           FROM reached r
           JOIN people pe ON pe.id = r.person_id
-          WHERE r.mission_date >= date('now', ?)
+          WHERE ${year !== null ? "r.season_year = ?" : "r.mission_date >= date('now', ?)"}
           ORDER BY r.mission_date DESC, r.milestone DESC, pe.last_name, pe.first_name`;
-        const { results } = await env.DB.prepare(query).bind(`-${days} days`).all();
+        const { results } = await env.DB.prepare(query).bind(year ?? `-${days} days`).all();
+        if (year !== null) return json({ year, milestones: MILESTONES, recent: results });
         return json({ days, milestones: MILESTONES, recent: results });
       }
 
