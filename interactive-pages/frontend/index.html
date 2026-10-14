@@ -139,6 +139,18 @@
   .pt-link-btn { padding: 0; background: none; color: var(--accent); font-size: 13px; }
   .pt-link-btn:disabled { color: var(--muted); cursor: default; }
   .pt-lb-grid select { width: 100%; margin-bottom: 10px; padding: 6px 8px; font-size: 14px; }
+  .pt-lb-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .pt-lb-filters label { font-size: 14px; color: var(--muted); }
+  .pt-lb-filters select { padding: 6px 8px; font-size: 14px; min-width: 180px; max-width: 100%; }
+  .pt-toggle-btn {
+    padding: 6px 14px;
+    font-size: 14px;
+    border: 1px solid var(--accent);
+    background: var(--card);
+    color: var(--accent);
+    cursor: pointer;
+  }
+  .pt-toggle-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
   .pt-lb { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow-y: auto; }
   .pt-lb li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
   .pt-lb li:first-child { border-top: 0; }
@@ -195,6 +207,11 @@
         </div>
       </div>
 
+      <div class="pt-lb-filters">
+        <label for="pt-affil-filter">Affiliation</label>
+        <select id="pt-affil-filter"><option value="">All affiliations</option></select>
+        <button type="button" class="pt-toggle-btn" id="pt-active-toggle" aria-pressed="false">Active only</button>
+      </div>
       <div class="pt-lb-grid">
         <div class="pt-card">
           <div class="pt-lb-head"><h2 id="pt-season-lb-title">Season Counts</h2></div>
@@ -245,6 +262,8 @@
   var seasonLbList = document.getElementById("pt-season-lb");
   var fiscalLbList = document.getElementById("pt-fiscal-lb");
   var allTimeLbList = document.getElementById("pt-alltime-lb");
+  var affilFilter = document.getElementById("pt-affil-filter");
+  var activeToggle = document.getElementById("pt-active-toggle");
   var personMilestones = document.getElementById("pt-person-milestones");
   var recentMsList = document.getElementById("pt-recent-ms");
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -436,17 +455,29 @@
     });
   }
 
+  // Affiliation / active-only filters shared by all three leaderboards.
+  // filterGen bumps on every filter change so slower, stale responses are dropped.
+  var filterGen = 0;
+
+  function filterParams() {
+    var q = "";
+    if (affilFilter.value) q += "&affiliation=" + encodeURIComponent(affilFilter.value);
+    if (activeToggle.getAttribute("aria-pressed") === "true") q += "&active=1";
+    return q;
+  }
+
   var shownFiscalYear = null;
 
   function loadFiscalLeaderboard(fy) {
     shownFiscalYear = fy;
+    var gen = filterGen;
     fiscalLbTitle.textContent = "FY" + fy + " Counts";
     fiscalLbList.innerHTML = '<li class="pt-loading">Loading...</li>';
 
-    fetch(API_BASE + "/leaderboard?year=fiscal&fy=" + fy + "&limit=100")
+    fetch(API_BASE + "/leaderboard?year=fiscal&fy=" + fy + "&limit=100" + filterParams())
       .then(function (r) { return r.json(); })
       .then(function (data) {
-        if (shownFiscalYear !== fy) return; // a newer selection superseded this one
+        if (shownFiscalYear !== fy || gen !== filterGen) return; // a newer selection superseded this one
         // The API echoes the fiscal year it used -- don't show another year's numbers under this title.
         if (data.year !== "FY" + fy) {
           fiscalLbList.innerHTML = '<li class="pt-empty">FY' + fy + ' counts are not available.</li>';
@@ -455,7 +486,7 @@
         renderLeaderboard(fiscalLbList, data.leaderboard);
       })
       .catch(function () {
-        if (shownFiscalYear !== fy) return;
+        if (shownFiscalYear !== fy || gen !== filterGen) return;
         fiscalLbList.innerHTML = '<li class="pt-empty">Could not load leaderboard.</li>';
       });
   }
@@ -530,19 +561,47 @@
     loadFiscalLeaderboard(Number(fiscalSelect.value));
   });
 
-  function loadLeaderboards() {
-    fetch(API_BASE + "/leaderboard?year=current&limit=100")
+  function loadLeaderboard(listEl, year) {
+    var gen = filterGen;
+    listEl.innerHTML = '<li class="pt-loading">Loading...</li>';
+    fetch(API_BASE + "/leaderboard?year=" + year + "&limit=100" + filterParams())
       .then(function (r) { return r.json(); })
-      .then(function (data) { renderLeaderboard(seasonLbList, data.leaderboard); })
-      .catch(function () { seasonLbList.innerHTML = '<li class="pt-empty">Could not load leaderboard.</li>'; });
-
-    loadFiscalLeaderboard(currentFiscalYear());
-
-    fetch(API_BASE + "/leaderboard?year=all&limit=100")
-      .then(function (r) { return r.json(); })
-      .then(function (data) { renderLeaderboard(allTimeLbList, data.leaderboard); })
-      .catch(function () { allTimeLbList.innerHTML = '<li class="pt-empty">Could not load leaderboard.</li>'; });
+      .then(function (data) { if (gen === filterGen) renderLeaderboard(listEl, data.leaderboard); })
+      .catch(function () { if (gen === filterGen) listEl.innerHTML = '<li class="pt-empty">Could not load leaderboard.</li>'; });
   }
+
+  function loadLeaderboards() {
+    loadLeaderboard(seasonLbList, "current");
+    // Keep whichever fiscal year is on screen (current, or a previous one picked from the list).
+    loadFiscalLeaderboard(shownFiscalYear || currentFiscalYear());
+    loadLeaderboard(allTimeLbList, "all");
+  }
+
+  function loadAffiliations() {
+    fetch(API_BASE + "/affiliations")
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        (data.affiliations || []).forEach(function (a) {
+          var opt = document.createElement("option");
+          opt.value = a;
+          opt.textContent = a;
+          affilFilter.appendChild(opt);
+        });
+      })
+      .catch(function () { /* filter just stays at "All affiliations" */ });
+  }
+
+  function onFilterChange() {
+    filterGen++;
+    loadLeaderboards();
+  }
+
+  affilFilter.addEventListener("change", onFilterChange);
+  activeToggle.addEventListener("click", function () {
+    var on = activeToggle.getAttribute("aria-pressed") !== "true";
+    activeToggle.setAttribute("aria-pressed", on ? "true" : "false");
+    onFilterChange();
+  });
 
   function loadPeople() {
     fetch(API_BASE + "/people")
@@ -745,6 +804,7 @@
   });
 
   loadPeople();
+  loadAffiliations();
   loadLeaderboards();
   loadRecentMilestones();
 })();

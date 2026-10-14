@@ -8,8 +8,10 @@
 //   GET  /people/:id/milestones
 //   GET  /milestones?days=30   (milestones reached on missions flown in the last N days)
 //   GET  /milestones?year=current|<YYYY>   (milestones reached during that season instead)
-//   GET  /leaderboard?year=current|all|fiscal|<YYYY>&limit=10
+//   GET  /leaderboard?year=current|all|fiscal|<YYYY>&limit=10&affiliation=<name>&active=1
 //        (with year=fiscal, add fy=<YYYY> for a specific fiscal year; default is the current one)
+//        (affiliation and active=1 are optional filters)
+//   GET  /affiliations   (distinct affiliations on the roster, for filter dropdowns)
 //   GET  /storms
 //   GET  /missions?storm_id=1
 //
@@ -203,10 +205,28 @@ export default {
           label = year ?? "all";
         }
 
+        const affiliation = searchParams.get("affiliation");
+        if (affiliation) {
+          query += (binds.length ? " AND" : " WHERE") + " pe.affiliation = ?";
+          binds.push(affiliation);
+        }
+        const activeOnly = searchParams.get("active") === "1";
+        if (activeOnly) {
+          query += (binds.length ? " AND" : " WHERE") + " pe.active = 1";
+        }
+
         query += " GROUP BY pe.id ORDER BY total_penetrations DESC LIMIT ?";
         binds.push(limit);
         const { results } = await env.DB.prepare(query).bind(...binds).all();
-        return json({ year: label, leaderboard: results });
+        return json({ year: label, affiliation: affiliation || "all", active_only: activeOnly, leaderboard: results });
+      }
+
+      // GET /affiliations
+      if (request.method === "GET" && parts[0] === "affiliations" && parts.length === 1) {
+        const { results } = await env.DB.prepare(
+          "SELECT DISTINCT affiliation FROM people WHERE affiliation IS NOT NULL AND TRIM(affiliation) <> '' ORDER BY affiliation"
+        ).all();
+        return json({ affiliations: results.map((r: any) => r.affiliation) });
       }
 
       // GET /storms
