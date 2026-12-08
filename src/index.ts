@@ -22,6 +22,8 @@
 //   POST /admin/missions         { storm_id, flight_designation, mission_date }
 //   POST /admin/missions/:id/penetrations   { person_id, penetration_count }
 
+import { handleDbManagement } from "./db-management";
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
@@ -98,6 +100,9 @@ export default {
         return json({ error: "unauthorized" }, 401);
       }
     }
+
+    const dbm = await handleDbManagement(request, env, parts);
+    if (dbm) return dbm;
 
     try {
       // GET /people (full roster, for client-side autocomplete)
